@@ -102,11 +102,10 @@
 
     <div id="playerBox">
       <div id="nowPlaying" style="font-weight:bold; margin-bottom:6px;"></div>
-      <div id="playerNote" style="font-size:14px; color:#555; margin-bottom:8px;"></div>
       <iframe id="embedPlayer" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
       <video id="streamPlayer" controls style="display:none;"></video>
       <div class="actions">
-        <button type="button" class="secondary" onclick="tryStreamFallback()">נסה הזרמה דרך שרתים</button>
+        <button type="button" class="secondary" onclick="tryStreamFallback()">טען זרם מהשרתים</button>
         <a id="externalLink" href="#" target="_blank" rel="noopener noreferrer">פתח בכרטיסייה חדשה</a>
         <button type="button" class="secondary" onclick="copyCurrentLink()">העתק קישור</button>
       </div>
@@ -129,8 +128,15 @@
       { type: "inv", api: "https://yt.artemislena.eu" }
     ];
 
+    const SPAM_WORDS = ["1xbet", "promo code", "special code", "sign up"];
+
     let currentVideoId = "";
     let currentWatchUrl = "";
+
+    function isSpam(title = "", author = "") {
+      const text = `${title} ${author}`.toLowerCase();
+      return SPAM_WORDS.some(word => text.includes(word));
+    }
 
     function login() {
       if (document.getElementById("pw").value === PASS) {
@@ -146,7 +152,7 @@
     }
 
     function addResultItem(id, title, author) {
-      if (!id) return;
+      if (!id || isSpam(title, author)) return;
       const results = document.getElementById("results");
       const div = document.createElement("div");
       div.className = "item";
@@ -191,21 +197,24 @@
           const data = await res.json();
 
           if (srv.type === "inv") {
-            if (!Array.isArray(data) || !data.length) {
-              errors.push(`${srv.api}: אין תוצאות או מבנה שונה`);
+            const valid = Array.isArray(data) ? data.filter(v => v.videoId && !isSpam(v.title, v.author)) : [];
+            if (!valid.length) {
+              errors.push(`${srv.api}: אין תוצאות תקינות`);
               continue;
             }
             status.innerText = "";
-            data.forEach(v => addResultItem(v.videoId, v.title, v.author || ""));
+            valid.forEach(v => addResultItem(v.videoId, v.title, v.author || ""));
             return;
           } else {
-            if (!data.items || !data.items.length) {
-              errors.push(`${srv.api}: אין תוצאות או מבנה שונה`);
+            const valid = Array.isArray(data.items)
+              ? data.items.filter(v => v.url && v.url.includes("v=") && !isSpam(v.title, v.uploaderName))
+              : [];
+            if (!valid.length) {
+              errors.push(`${srv.api}: אין תוצאות תקינות`);
               continue;
             }
             status.innerText = "";
-            data.items.forEach(v => {
-              if (!v.url || !v.url.includes("v=")) return;
+            valid.forEach(v => {
               const id = v.url.split("v=")[1].split("&")[0];
               addResultItem(id, v.title, v.uploaderName || "");
             });
@@ -219,7 +228,7 @@
       status.innerText = "נכשל בכל השרתים:\n" + errors.join("\n");
     }
 
-    function play(id, title = "") {
+    async function play(id, title = "") {
       if (!id) return;
       currentVideoId = id;
       currentWatchUrl = `https://www.youtube.com/watch?v=${id}`;
@@ -229,12 +238,10 @@
       const streamPlayer = document.getElementById("streamPlayer");
       const externalLink = document.getElementById("externalLink");
       const nowPlaying = document.getElementById("nowPlaying");
-      const playerNote = document.getElementById("playerNote");
       const status = document.getElementById("status");
 
-      status.innerText = "";
       nowPlaying.innerText = title || "נגן וידאו";
-      playerNote.innerText = "אם הנגן שחור או הכרטיסייה החדשה נחסמת, הדומיין חסום ברשת הנוכחית.";
+      status.innerText = "";
 
       streamPlayer.pause();
       streamPlayer.removeAttribute("src");
@@ -251,7 +258,7 @@
       if (!currentVideoId) return;
       const status = document.getElementById("status");
       const streamPlayer = document.getElementById("streamPlayer");
-      status.innerText = "בודק ניגון זרם דרך השרתים...";
+      status.innerText = "מנסה לטעון זרם מהשרתים...";
 
       for (const srv of SERVERS) {
         try {
@@ -284,7 +291,7 @@
         } catch (e) {}
       }
 
-      status.innerText = "גם הזרם דרך השרתים נחסם או נכשל בשרתים הציבוריים.";
+      status.innerText = "הזרם נחסם או נכשל בשרתים הציבוריים.";
     }
 
     function copyCurrentLink() {
