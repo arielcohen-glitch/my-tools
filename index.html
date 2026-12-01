@@ -34,9 +34,16 @@
     button.secondary:hover {
       background: #474a4e;
     }
+    .box {
+      background: #fff;
+      padding: 12px;
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      margin-top: 14px;
+    }
     .item {
       background: #fff;
-      margin: 12px 0;
+      margin: 10px 0;
       padding: 12px;
       border: 1px solid #ddd;
       border-radius: 6px;
@@ -49,36 +56,12 @@
       flex: 1;
       cursor: pointer;
     }
-    #playerBox {
-      display: none;
-      margin-top: 16px;
-      background: #fff;
-      padding: 12px;
-      border: 1px solid #ddd;
-      border-radius: 8px;
-    }
-    iframe, video {
+    video {
       width: 100%;
-      height: 400px;
-      border: none;
-      border-radius: 6px;
+      max-height: 420px;
       background: #000;
-      margin-top: 8px;
-    }
-    .actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
+      border-radius: 6px;
       margin-top: 10px;
-      align-items: center;
-    }
-    #externalLink {
-      color: #1a73e8;
-      text-decoration: none;
-      font-weight: bold;
-    }
-    #externalLink:hover {
-      text-decoration: underline;
     }
     #status {
       color: #333;
@@ -95,22 +78,20 @@
   </div>
 
   <div id="mainBox" style="display:none;">
-    <input type="text" id="q" placeholder="הקלד חיפוש..." style="width:65%;" onkeydown="if(event.key==='Enter')search()">
+    <input type="text" id="q" placeholder="חפש סרטון..." style="width:65%;" onkeydown="if(event.key==='Enter')search()">
     <button onclick="search()">חפש</button>
 
-    <div id="status"></div>
-
-    <div id="playerBox">
-      <div id="nowPlaying" style="font-weight:bold; margin-bottom:6px;"></div>
-      <iframe id="embedPlayer" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
-      <video id="streamPlayer" controls style="display:none;"></video>
-      <div class="actions">
-        <button type="button" class="secondary" onclick="tryStreamFallback()">טען זרם מהשרתים</button>
-        <a id="externalLink" href="#" target="_blank" rel="noopener noreferrer">פתח בכרטיסייה חדשה</a>
-        <button type="button" class="secondary" onclick="copyCurrentLink()">העתק קישור</button>
+    <div class="box">
+      <b>נגן מהיר ובטוח (קובץ מהמכשיר או קישור MP4 ישיר):</b><br>
+      <input type="file" id="fileInput" accept="video/*" onchange="playLocalFile(event)">
+      <div style="margin-top:8px;">
+        <input type="text" id="directUrl" placeholder="הדבק קישור ישיר ל-MP4..." style="width:65%;">
+        <button type="button" class="secondary" onclick="playDirectUrl()">הפעל קישור</button>
       </div>
+      <video id="fastPlayer" controls></video>
     </div>
 
+    <div id="status"></div>
     <div id="results"></div>
   </div>
 
@@ -127,11 +108,7 @@
       { type: "inv", api: "https://invidious.nerdvpn.de" },
       { type: "inv", api: "https://yt.artemislena.eu" }
     ];
-
     const SPAM_WORDS = ["1xbet", "promo code", "special code", "sign up"];
-
-    let currentVideoId = "";
-    let currentWatchUrl = "";
 
     function isSpam(title = "", author = "") {
       const text = `${title} ${author}`.toLowerCase();
@@ -151,6 +128,33 @@
       return `${WORKER}?url=${encodeURIComponent(targetUrl)}`;
     }
 
+    function playLocalFile(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      const player = document.getElementById("fastPlayer");
+      player.src = URL.createObjectURL(file);
+      player.play().catch(() => {});
+      document.getElementById("status").innerText = `מנגן קובץ: ${file.name}`;
+    }
+
+    function playDirectUrl() {
+      const url = document.getElementById("directUrl").value.trim();
+      if (!url) return;
+      const player = document.getElementById("fastPlayer");
+      player.src = url;
+      player.play().catch(() => {});
+      document.getElementById("status").innerText = "מנגן קישור ישיר";
+    }
+
+    function copyWatchLink(id) {
+      const watchUrl = `https://www.youtube.com/watch?v=${id}`;
+      navigator.clipboard?.writeText(watchUrl).then(() => {
+        document.getElementById("status").innerText = `הקישור הועתק: ${watchUrl}`;
+      }).catch(() => {
+        document.getElementById("status").innerText = watchUrl;
+      });
+    }
+
     function addResultItem(id, title, author) {
       if (!id || isSpam(title, author)) return;
       const results = document.getElementById("results");
@@ -160,14 +164,14 @@
       const info = document.createElement("div");
       info.className = "item-info";
       info.innerHTML = `<b>${title || "ללא כותרת"}</b><br><small>${author || ""}</small>`;
-      info.onclick = () => play(id, title);
+      info.onclick = () => copyWatchLink(id);
 
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.innerText = "הפעל נגן";
+      btn.innerText = "העתק קישור";
       btn.onclick = (e) => {
         e.stopPropagation();
-        play(id, title);
+        copyWatchLink(id);
       };
 
       div.appendChild(info);
@@ -226,81 +230,6 @@
       }
 
       status.innerText = "נכשל בכל השרתים:\n" + errors.join("\n");
-    }
-
-    async function play(id, title = "") {
-      if (!id) return;
-      currentVideoId = id;
-      currentWatchUrl = `https://www.youtube.com/watch?v=${id}`;
-
-      const playerBox = document.getElementById("playerBox");
-      const embedPlayer = document.getElementById("embedPlayer");
-      const streamPlayer = document.getElementById("streamPlayer");
-      const externalLink = document.getElementById("externalLink");
-      const nowPlaying = document.getElementById("nowPlaying");
-      const status = document.getElementById("status");
-
-      nowPlaying.innerText = title || "נגן וידאו";
-      status.innerText = "";
-
-      streamPlayer.pause();
-      streamPlayer.removeAttribute("src");
-      streamPlayer.style.display = "none";
-
-      embedPlayer.style.display = "block";
-      embedPlayer.src = `https://www.youtube-nocookie.com/embed/${id}`;
-      externalLink.href = currentWatchUrl;
-      playerBox.style.display = "block";
-      playerBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    }
-
-    async function tryStreamFallback() {
-      if (!currentVideoId) return;
-      const status = document.getElementById("status");
-      const streamPlayer = document.getElementById("streamPlayer");
-      status.innerText = "מנסה לטעון זרם מהשרתים...";
-
-      for (const srv of SERVERS) {
-        try {
-          if (srv.type === "inv") {
-            const res = await fetch(proxied(`${srv.api}/api/v1/videos/${currentVideoId}`));
-            if (!res.ok) continue;
-            const data = await res.json();
-            const stream = (data.formatStreams || []).find(s => s.container === "mp4") || (data.formatStreams || [])[0];
-            if (stream && stream.url) {
-              streamPlayer.src = proxied(stream.url);
-              streamPlayer.style.display = "block";
-              streamPlayer.play().catch(() => {});
-              status.innerText = `נטען זרם מ-${srv.api}`;
-              return;
-            }
-          } else {
-            const res = await fetch(proxied(`${srv.api}/streams/${currentVideoId}`));
-            if (!res.ok) continue;
-            const data = await res.json();
-            const stream = (data.videoStreams || []).find(s => !s.videoOnly && (s.format === "MPEG_4" || (s.mimeType && s.mimeType.includes("mp4"))))
-                        || (data.videoStreams || []).find(s => !s.videoOnly);
-            if (stream && stream.url) {
-              streamPlayer.src = proxied(stream.url);
-              streamPlayer.style.display = "block";
-              streamPlayer.play().catch(() => {});
-              status.innerText = `נטען זרם מ-${srv.api}`;
-              return;
-            }
-          }
-        } catch (e) {}
-      }
-
-      status.innerText = "הזרם נחסם או נכשל בשרתים הציבוריים.";
-    }
-
-    function copyCurrentLink() {
-      if (!currentWatchUrl) return;
-      navigator.clipboard?.writeText(currentWatchUrl).then(() => {
-        document.getElementById("status").innerText = "הקישור הועתק ללוח";
-      }).catch(() => {
-        document.getElementById("status").innerText = currentWatchUrl;
-      });
     }
   </script>
 </body>
