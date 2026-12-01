@@ -9,23 +9,18 @@
   .item { background: #fff; margin: 12px 0; padding: 12px; border: 1px solid #ddd; border-radius: 6px; cursor: pointer; }
   .item:hover { background: #eef6ff; }
   video { width: 100%; margin-top: 15px; background: #000; border-radius: 6px; }
-  #status { color: #555; margin: 10px 0; }
+  #status { color: #333; margin: 10px 0; font-weight: bold; }
 </style>
 </head>
 <body>
 
 <div id="loginBox">
-  <input type="password" id="pw" placeholder="קוד גישה">
+  <input type="password" id="pw" placeholder="קוד גישה" onkeydown="if(event.key==='Enter')login()">
   <button onclick="login()">כניסה</button>
 </div>
 
 <div id="mainBox" style="display:none;">
-  <select id="api">
-    <option value="https://pipedapi.kavin.rocks">שרת 1 (Piped Kavin)</option>
-    <option value="https://pipedapi.adminforge.de">שרת 2 (AdminForge)</option>
-    <option value="https://pipedapi.nosebs.ru">שרת 3 (NoSebs)</option>
-  </select>
-  <input type="text" id="q" placeholder="הקלד חיפוש..." style="width:60%;" onkeydown="if(event.key==='Enter')search()">
+  <input type="text" id="q" placeholder="הקלד חיפוש..." style="width:65%;" onkeydown="if(event.key==='Enter')search()">
   <button onclick="search()">חפש</button>
   <div id="status"></div>
   <video id="player" controls style="display:none;"></video>
@@ -33,7 +28,20 @@
 </div>
 
 <script>
-const PASS = "1234"; // שנה כאן לסיסמה משלך
+const PASS = "1234";
+
+// רשימת שרתים מגוונת (Invidious + Piped) שהדפדפן ינסה אחד אחרי השני אוטומטית
+const SERVERS = [
+  { type: "inv", url: "https://inv.nadeko.net" },
+  { type: "inv", url: "https://invidious.nerdvpn.de" },
+  { type: "inv", url: "https://yewtu.be" },
+  { type: "inv", url: "https://invidious.privacyredirect.com" },
+  { type: "piped", url: "https://api.piped.private.coffee" },
+  { type: "piped", url: "https://pipedapi.darkness.services" },
+  { type: "piped", url: "https://pipedapi.adminforge.de" }
+];
+
+let activeServer = null;
 
 function login() {
   if (document.getElementById("pw").value === PASS) {
@@ -44,51 +52,102 @@ function login() {
   }
 }
 
-async function search() {
-  const q = document.getElementById("q").value.trim();
-  const api = document.getElementById("api").value;
-  if (!q) return;
-  document.getElementById("status").innerText = "מחפש...";
-  document.getElementById("results").innerHTML = "";
+async function fetchWithTimeout(url, ms = 6000) {
+  const ctrl = new AbortController();
+  const id = setTimeout(() => ctrl.abort(), ms);
   try {
-    const res = await fetch(`${api}/search?q=${encodeURIComponent(q)}&filter=videos`);
-    const data = await res.json();
-    document.getElementById("status").innerText = "";
-    (data.items || []).forEach(v => {
-      if (!v.url) return;
-      const id = v.url.split("v=")[1];
-      const div = document.createElement("div");
-      div.className = "item";
-      div.innerHTML = `<b>${v.title}</b><br><small>${v.uploaderName || ""}</small>`;
-      div.onclick = () => play(id);
-      document.getElementById("results").appendChild(div);
-    });
+    const res = await fetch(url, { signal: ctrl.signal });
+    clearTimeout(id);
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    return await res.json();
   } catch (e) {
-    document.getElementById("status").innerText = "שגיאה בחיבור לשרת, נסה להחליף שרת ברשימה למעלה.";
+    clearTimeout(id);
+    throw e;
   }
 }
 
-async function play(id) {
-  const api = document.getElementById("api").value;
-  const player = document.getElementById("player");
-  document.getElementById("status").innerText = "טוען סרטון...";
-  try {
-    const res = await fetch(`${api}/streams/${id}`);
-    const data = await res.json();
-    const stream = (data.videoStreams || []).find(s => !s.videoOnly && s.format === "MPEG_4")
-                || (data.videoStreams || []).find(s => !s.videoOnly)
-                || (data.audioStreams || [])[0];
-    if (stream && stream.url) {
-      player.src = stream.url;
-      player.style.display = "block";
-      player.play();
-      document.getElementById("status").innerText = data.title || "";
-    } else {
-      document.getElementById("status").innerText = "לא נמצא זרם וידאו, נסה שרת אחר למעלה.";
+async function search() {
+  const q = document.getElementById("q").value.trim();
+  if (!q) return;
+  const status = document.getElementById("status");
+  const results = document.getElementById("results");
+  results.innerHTML = "";
+
+  const list = activeServer ? [activeServer, ...SERVERS.filter(s => s !== activeServer)] : SERVERS;
+
+  for (let i = 0; i < list.length; i++) {
+    const srv = list[i];
+    status.innerText = `בודק שרת ${i + 1} מתוך ${list.length}...`;
+    try {
+      if (srv.type === "inv") {
+        const data = await fetchWithTimeout(`${srv.url}/api/v1/search?q=${encodeURIComponent(q)}&type=video`);
+        if (!Array.isArray(data) || data.length === 0) continue;
+        activeServer = srv;
+        status.innerText = `מחובר לשרת פעיל (${new URL(srv.url).hostname})`;
+        data.forEach(v => {
+          const div = document.createElement("div");
+          div.className = "item";
+          div.innerHTML = `<b>${v.title}</b><br><small>${v.author || ""}</small>`;
+          div.onclick = () => play(v.videoId);
+          results.appendChild(div);
+        });
+        return;
+      } else {
+        const data = await fetchWithTimeout(`${srv.url}/search?q=${encodeURIComponent(q)}&filter=videos`);
+        if (!data.items || data.items.length === 0) continue;
+        activeServer = srv;
+        status.innerText = `מחובר לשרת פעיל (${new URL(srv.url).hostname})`;
+        data.items.forEach(v => {
+          if (!v.url) return;
+          const id = v.url.split("v=")[1];
+          const div = document.createElement("div");
+          div.className = "item";
+          div.innerHTML = `<b>${v.title}</b><br><small>${v.uploaderName || ""}</small>`;
+          div.onclick = () => play(id);
+          results.appendChild(div);
+        });
+        return;
+      }
+    } catch (e) {
+      // ממשיך אוטומטית לשרת הבא
     }
-  } catch (e) {
-    document.getElementById("status").innerText = "שגיאה בטעינת הסרטון, נסה שרת אחר.";
   }
+  status.innerText = "רימון חוסם את כל שרתי החיפוש הציבוריים האלו (גישה ישירה מהדפדפן).";
+}
+
+async function play(id) {
+  const status = document.getElementById("status");
+  const player = document.getElementById("player");
+  status.innerText = "טוען סרטון...";
+  const list = activeServer ? [activeServer, ...SERVERS.filter(s => s !== activeServer)] : SERVERS;
+
+  for (const srv of list) {
+    try {
+      if (srv.type === "inv") {
+        const data = await fetchWithTimeout(`${srv.url}/api/v1/videos/${id}`, 8000);
+        const stream = (data.formatStreams || []).find(s => s.container === "mp4") || (data.formatStreams || [])[0];
+        if (stream && stream.url) {
+          player.src = stream.url;
+          player.style.display = "block";
+          player.play();
+          status.innerText = data.title || "";
+          return;
+        }
+      } else {
+        const data = await fetchWithTimeout(`${srv.url}/streams/${id}`, 8000);
+        const stream = (data.videoStreams || []).find(s => !s.videoOnly && s.format === "MPEG_4")
+                    || (data.videoStreams || []).find(s => !s.videoOnly);
+        if (stream && stream.url) {
+          player.src = stream.url;
+          player.style.display = "block";
+          player.play();
+          status.innerText = data.title || "";
+          return;
+        }
+      }
+    } catch (e) {}
+  }
+  status.innerText = "לא ניתן לטעון את זרם הווידאו — רימון חוסם את שרתי המדיה.";
 }
 </script>
 </body>
