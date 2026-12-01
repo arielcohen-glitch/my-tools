@@ -5,7 +5,7 @@
 <title>כלי עבודה</title>
 <style>
   body { font-family: sans-serif; max-width: 720px; margin: 40px auto; padding: 0 15px; background: #f9f9f9; }
-  input, select, button { padding: 10px; font-size: 16px; margin: 4px 0; }
+  input, button { padding: 10px; font-size: 16px; margin: 4px 0; }
   .item { background: #fff; margin: 12px 0; padding: 12px; border: 1px solid #ddd; border-radius: 6px; cursor: pointer; }
   .item:hover { background: #eef6ff; }
   video { width: 100%; margin-top: 15px; background: #000; border-radius: 6px; }
@@ -30,7 +30,6 @@
 <script>
 const PASS = "1234";
 
-// רשימת שרתים מגוונת (Invidious + Piped) שהדפדפן ינסה אחד אחרי השני אוטומטית
 const SERVERS = [
   { type: "inv", url: "https://inv.nadeko.net" },
   { type: "inv", url: "https://invidious.nerdvpn.de" },
@@ -108,46 +107,80 @@ async function search() {
         });
         return;
       }
-    } catch (e) {
-      // ממשיך אוטומטית לשרת הבא
-    }
+    } catch (e) {}
   }
-  status.innerText = "רימון חוסם את כל שרתי החיפוש הציבוריים האלו (גישה ישירה מהדפדפן).";
+  status.innerText = "לא נמצא שרת חיפוש זמין כרגע.";
+}
+
+function tryLoadVideo(player, url, timeoutMs = 8000) {
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const timer = setTimeout(() => {
+      if (!done) { done = true; reject(new Error("timeout")); }
+    }, timeoutMs);
+
+    player.onloadeddata = () => {
+      if (!done) { done = true; clearTimeout(timer); resolve(); }
+    };
+    player.onerror = () => {
+      if (!done) { done = true; clearTimeout(timer); reject(new Error("blocked")); }
+    };
+    player.src = url;
+    player.load();
+  });
 }
 
 async function play(id) {
   const status = document.getElementById("status");
   const player = document.getElementById("player");
-  status.innerText = "טוען סרטון...";
+  player.style.display = "block";
   const list = activeServer ? [activeServer, ...SERVERS.filter(s => s !== activeServer)] : SERVERS;
 
-  for (const srv of list) {
+  for (let i = 0; i < list.length; i++) {
+    const srv = list[i];
+    status.innerText = `מנסה להזרים סרטון דרך שרת ${i + 1} (${new URL(srv.url).hostname})...`;
     try {
       if (srv.type === "inv") {
-        const data = await fetchWithTimeout(`${srv.url}/api/v1/videos/${id}`, 8000);
-        const stream = (data.formatStreams || []).find(s => s.container === "mp4") || (data.formatStreams || [])[0];
-        if (stream && stream.url) {
-          player.src = stream.url;
-          player.style.display = "block";
-          player.play();
-          status.innerText = data.title || "";
-          return;
+        // ניסיון 1: הזרמה ישירה דרך פרוקסי השרת הפתוח (עוקף חסימת googlevideo)
+        const proxyUrls = [
+          `${srv.url}/latest_version?id=${id}&itag=18&local=true`,
+          `${srv.url}/latest_version?id=${id}&itag=22&local=true`
+        ];
+        for (const pUrl of proxyUrls) {
+          try {
+            await tryLoadVideo(player, pUrl, 7000);
+            player.play();
+            status.innerText = `מנגן דרך פרוקסי (${new URL(srv.url).hostname})`;
+            return;
+          } catch (e) {}
+        }
+
+        // ניסיון 2: בדיקת קישורי זרמים נוספים מה-API
+        const data = await fetchWithTimeout(`${srv.url}/api/v1/videos/${id}`, 6000);
+        const streams = (data.formatStreams || []).filter(s => s.container === "mp4");
+        for (const s of streams) {
+          const proxied = `${srv.url}/videoplayback?${new URL(s.url).search.slice(1)}`;
+          try {
+            await tryLoadVideo(player, proxied, 6000);
+            player.play();
+            status.innerText = data.title || "מנגן";
+            return;
+          } catch (e) {}
         }
       } else {
-        const data = await fetchWithTimeout(`${srv.url}/streams/${id}`, 8000);
+        const data = await fetchWithTimeout(`${srv.url}/streams/${id}`, 6000);
         const stream = (data.videoStreams || []).find(s => !s.videoOnly && s.format === "MPEG_4")
                     || (data.videoStreams || []).find(s => !s.videoOnly);
         if (stream && stream.url) {
-          player.src = stream.url;
-          player.style.display = "block";
+          await tryLoadVideo(player, stream.url, 6000);
           player.play();
-          status.innerText = data.title || "";
+          status.innerText = data.title || "מנגן";
           return;
         }
       }
     } catch (e) {}
   }
-  status.innerText = "לא ניתן לטעון את זרם הווידאו — רימון חוסם את שרתי המדיה.";
+  status.innerText = "השרתים לא הצליחו להזרים את הווידאו (ייתכן שהפרוקסי כבוי בשרתים האלו).";
 }
 </script>
 </body>
