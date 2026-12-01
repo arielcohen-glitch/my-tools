@@ -28,16 +28,26 @@
     button:hover {
       background: #1558b0;
     }
+    button.secondary {
+      background: #5f6368;
+    }
+    button.secondary:hover {
+      background: #474a4e;
+    }
     .item {
       background: #fff;
       margin: 12px 0;
       padding: 12px;
       border: 1px solid #ddd;
       border-radius: 6px;
-      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
     }
-    .item:hover {
-      background: #eef6ff;
+    .item-info {
+      flex: 1;
+      cursor: pointer;
     }
     #playerBox {
       display: none;
@@ -54,9 +64,14 @@
       border-radius: 6px;
       background: #000;
     }
-    #externalLink {
-      display: inline-block;
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
       margin-top: 10px;
+      align-items: center;
+    }
+    #externalLink {
       color: #1a73e8;
       text-decoration: none;
       font-weight: bold;
@@ -87,8 +102,9 @@
     <div id="playerBox">
       <div id="nowPlaying" style="font-weight:bold; margin-bottom:8px;"></div>
       <iframe id="embedPlayer" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
-      <div>
+      <div class="actions">
         <a id="externalLink" href="#" target="_blank" rel="noopener noreferrer">פתח בכרטיסייה חדשה</a>
+        <button type="button" class="secondary" onclick="copyCurrentLink()">העתק קישור</button>
       </div>
     </div>
 
@@ -109,6 +125,8 @@
       { type: "inv", api: "https://yt.artemislena.eu" }
     ];
 
+    let currentWatchUrl = "";
+
     function login() {
       if (document.getElementById("pw").value === PASS) {
         document.getElementById("loginBox").style.display = "none";
@@ -120,6 +138,30 @@
 
     function proxied(targetUrl) {
       return `${WORKER}?url=${encodeURIComponent(targetUrl)}`;
+    }
+
+    function addResultItem(id, title, author) {
+      if (!id) return;
+      const results = document.getElementById("results");
+      const div = document.createElement("div");
+      div.className = "item";
+
+      const info = document.createElement("div");
+      info.className = "item-info";
+      info.innerHTML = `<b>${title || "ללא כותרת"}</b><br><small>${author || ""}</small>`;
+      info.onclick = () => play(id, title);
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.innerText = "הפעל נגן";
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        play(id, title);
+      };
+
+      div.appendChild(info);
+      div.appendChild(btn);
+      results.appendChild(div);
     }
 
     async function search() {
@@ -149,14 +191,7 @@
               continue;
             }
             status.innerText = "";
-            data.forEach(v => {
-              if (!v.videoId) return;
-              const div = document.createElement("div");
-              div.className = "item";
-              div.innerHTML = `<b>${v.title}</b><br><small>${v.author || ""}</small>`;
-              div.onclick = () => play(v.videoId, v.title);
-              results.appendChild(div);
-            });
+            data.forEach(v => addResultItem(v.videoId, v.title, v.author || ""));
             return;
           } else {
             if (!data.items || !data.items.length) {
@@ -167,11 +202,7 @@
             data.items.forEach(v => {
               if (!v.url || !v.url.includes("v=")) return;
               const id = v.url.split("v=")[1].split("&")[0];
-              const div = document.createElement("div");
-              div.className = "item";
-              div.innerHTML = `<b>${v.title}</b><br><small>${v.uploaderName || ""}</small>`;
-              div.onclick = () => play(id, v.title);
-              results.appendChild(div);
+              addResultItem(id, v.title, v.uploaderName || "");
             });
             return;
           }
@@ -191,12 +222,22 @@
       const nowPlaying = document.getElementById("nowPlaying");
       const status = document.getElementById("status");
 
+      currentWatchUrl = `https://www.youtube.com/watch?v=${id}`;
       status.innerText = "";
       nowPlaying.innerText = title || "נגן וידאו";
-      embedPlayer.src = `https://www.youtube.com/embed/${id}`;
-      externalLink.href = `https://www.youtube.com/watch?v=${id}`;
+      embedPlayer.src = `https://www.youtube-nocookie.com/embed/${id}`;
+      externalLink.href = currentWatchUrl;
       playerBox.style.display = "block";
       playerBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    function copyCurrentLink() {
+      if (!currentWatchUrl) return;
+      navigator.clipboard?.writeText(currentWatchUrl).then(() => {
+        document.getElementById("status").innerText = "הקישור הועתק ללוח";
+      }).catch(() => {
+        document.getElementById("status").innerText = currentWatchUrl;
+      });
     }
   </script>
 </body>
