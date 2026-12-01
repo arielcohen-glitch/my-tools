@@ -1,18 +1,14 @@
-<!DOCTYPE html>
-<html dir="rtl" lang="he">
-<head>
-<meta charset="utf-8">
-<title>כלי עבודה</title>
-<style>
+<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset="utf-8"><title>כלי עבודה</title><style>
   body { font-family: sans-serif; max-width: 720px; margin: 40px auto; padding: 0 15px; background: #f9f9f9; }
   input, button { padding: 10px; font-size: 16px; margin: 4px 0; }
   .item { background: #fff; margin: 12px 0; padding: 12px; border: 1px solid #ddd; border-radius: 6px; cursor: pointer; }
   .item:hover { background: #eef6ff; }
-  video { width: 100%; margin-top: 15px; background: #000; border-radius: 6px; }
+  #playerBox { margin-top: 15px; display: none; }
+  iframe { width: 100%; height: 405px; border: none; border-radius: 6px; background: #000; }
   #status { color: #333; margin: 10px 0; font-weight: bold; }
-</style>
-</head>
-<body>
+  .srv-btns { margin-top: 8px; }
+  .srv-btns button { font-size: 13px; padding: 6px 10px; margin-left: 5px; cursor: pointer; }
+</style></head><body>
 
 <div id="loginBox">
   <input type="password" id="pw" placeholder="קוד גישה" onkeydown="if(event.key==='Enter')login()">
@@ -23,7 +19,10 @@
   <input type="text" id="q" placeholder="הקלד חיפוש..." style="width:65%;" onkeydown="if(event.key==='Enter')search()">
   <button onclick="search()">חפש</button>
   <div id="status"></div>
-  <video id="player" controls style="display:none;"></video>
+  <div id="playerBox">
+    <iframe id="frame" allowfullscreen></iframe>
+    <div class="srv-btns" id="altServers"></div>
+  </div>
   <div id="results"></div>
 </div>
 
@@ -31,13 +30,13 @@
 const PASS = "1234";
 
 const SERVERS = [
-  { type: "inv", url: "https://inv.nadeko.net" },
-  { type: "inv", url: "https://invidious.nerdvpn.de" },
-  { type: "inv", url: "https://yewtu.be" },
-  { type: "inv", url: "https://invidious.privacyredirect.com" },
-  { type: "piped", url: "https://api.piped.private.coffee" },
-  { type: "piped", url: "https://pipedapi.darkness.services" },
-  { type: "piped", url: "https://pipedapi.adminforge.de" }
+  { type: "inv", api: "https://inv.nadeko.net", embed: "https://inv.nadeko.net/embed/" },
+  { type: "inv", api: "https://invidious.nerdvpn.de", embed: "https://invidious.nerdvpn.de/embed/" },
+  { type: "inv", api: "https://yewtu.be", embed: "https://yewtu.be/embed/" },
+  { type: "inv", api: "https://invidious.privacyredirect.com", embed: "https://invidious.privacyredirect.com/embed/" },
+  { type: "piped", api: "https://api.piped.private.coffee", embed: "https://piped.private.coffee/embed/" },
+  { type: "piped", api: "https://pipedapi.darkness.services", embed: "https://piped.darkness.services/embed/" },
+  { type: "piped", api: "https://pipedapi.adminforge.de", embed: "https://piped.adminforge.de/embed/" }
 ];
 
 let activeServer = null;
@@ -79,30 +78,30 @@ async function search() {
     status.innerText = `בודק שרת ${i + 1} מתוך ${list.length}...`;
     try {
       if (srv.type === "inv") {
-        const data = await fetchWithTimeout(`${srv.url}/api/v1/search?q=${encodeURIComponent(q)}&type=video`);
+        const data = await fetchWithTimeout(`${srv.api}/api/v1/search?q=${encodeURIComponent(q)}&type=video`);
         if (!Array.isArray(data) || data.length === 0) continue;
         activeServer = srv;
-        status.innerText = `מחובר לשרת פעיל (${new URL(srv.url).hostname})`;
+        status.innerText = `מחובר לשרת פעיל (${new URL(srv.api).hostname})`;
         data.forEach(v => {
           const div = document.createElement("div");
           div.className = "item";
           div.innerHTML = `<b>${v.title}</b><br><small>${v.author || ""}</small>`;
-          div.onclick = () => play(v.videoId);
+          div.onclick = () => play(v.videoId, v.title);
           results.appendChild(div);
         });
         return;
       } else {
-        const data = await fetchWithTimeout(`${srv.url}/search?q=${encodeURIComponent(q)}&filter=videos`);
+        const data = await fetchWithTimeout(`${srv.api}/search?q=${encodeURIComponent(q)}&filter=videos`);
         if (!data.items || data.items.length === 0) continue;
         activeServer = srv;
-        status.innerText = `מחובר לשרת פעיל (${new URL(srv.url).hostname})`;
+        status.innerText = `מחובר לשרת פעיל (${new URL(srv.api).hostname})`;
         data.items.forEach(v => {
           if (!v.url) return;
           const id = v.url.split("v=")[1];
           const div = document.createElement("div");
           div.className = "item";
           div.innerHTML = `<b>${v.title}</b><br><small>${v.uploaderName || ""}</small>`;
-          div.onclick = () => play(id);
+          div.onclick = () => play(id, v.title);
           results.appendChild(div);
         });
         return;
@@ -112,76 +111,27 @@ async function search() {
   status.innerText = "לא נמצא שרת חיפוש זמין כרגע.";
 }
 
-function tryLoadVideo(player, url, timeoutMs = 8000) {
-  return new Promise((resolve, reject) => {
-    let done = false;
-    const timer = setTimeout(() => {
-      if (!done) { done = true; reject(new Error("timeout")); }
-    }, timeoutMs);
+function play(id, title) {
+  const playerBox = document.getElementById("playerBox");
+  const frame = document.getElementById("frame");
+  const altServers = document.getElementById("altServers");
+  const status = document.getElementById("status");
 
-    player.onloadeddata = () => {
-      if (!done) { done = true; clearTimeout(timer); resolve(); }
+  const startSrv = activeServer || SERVERS[0];
+  frame.src = `${startSrv.embed}${id}?autoplay=1`;
+  playerBox.style.display = "block";
+  status.innerText = `מנגן: ${title || ""}`;
+  window.scrollTo({ top: 0, behavior: "smooth" });
+
+  // כפתורים להחלפה מהירה של שרת נגן אם הווידאו הספציפי לא נטען בשרת הנוכחי
+  altServers.innerHTML = "<small>אם הנגן לא נטען, נסה שרת חלופי: </small>";
+  SERVERS.forEach((srv, idx) => {
+    const btn = document.createElement("button");
+    btn.innerText = `שרת ${idx + 1}`;
+    btn.onclick = () => {
+      frame.src = `${srv.embed}${id}?autoplay=1`;
     };
-    player.onerror = () => {
-      if (!done) { done = true; clearTimeout(timer); reject(new Error("blocked")); }
-    };
-    player.src = url;
-    player.load();
+    altServers.appendChild(btn);
   });
 }
-
-async function play(id) {
-  const status = document.getElementById("status");
-  const player = document.getElementById("player");
-  player.style.display = "block";
-  const list = activeServer ? [activeServer, ...SERVERS.filter(s => s !== activeServer)] : SERVERS;
-
-  for (let i = 0; i < list.length; i++) {
-    const srv = list[i];
-    status.innerText = `מנסה להזרים סרטון דרך שרת ${i + 1} (${new URL(srv.url).hostname})...`;
-    try {
-      if (srv.type === "inv") {
-        // ניסיון 1: הזרמה ישירה דרך פרוקסי השרת הפתוח (עוקף חסימת googlevideo)
-        const proxyUrls = [
-          `${srv.url}/latest_version?id=${id}&itag=18&local=true`,
-          `${srv.url}/latest_version?id=${id}&itag=22&local=true`
-        ];
-        for (const pUrl of proxyUrls) {
-          try {
-            await tryLoadVideo(player, pUrl, 7000);
-            player.play();
-            status.innerText = `מנגן דרך פרוקסי (${new URL(srv.url).hostname})`;
-            return;
-          } catch (e) {}
-        }
-
-        // ניסיון 2: בדיקת קישורי זרמים נוספים מה-API
-        const data = await fetchWithTimeout(`${srv.url}/api/v1/videos/${id}`, 6000);
-        const streams = (data.formatStreams || []).filter(s => s.container === "mp4");
-        for (const s of streams) {
-          const proxied = `${srv.url}/videoplayback?${new URL(s.url).search.slice(1)}`;
-          try {
-            await tryLoadVideo(player, proxied, 6000);
-            player.play();
-            status.innerText = data.title || "מנגן";
-            return;
-          } catch (e) {}
-        }
-      } else {
-        const data = await fetchWithTimeout(`${srv.url}/streams/${id}`, 6000);
-        const stream = (data.videoStreams || []).find(s => !s.videoOnly && s.format === "MPEG_4")
-                    || (data.videoStreams || []).find(s => !s.videoOnly);
-        if (stream && stream.url) {
-          await tryLoadVideo(player, stream.url, 6000);
-          player.play();
-          status.innerText = data.title || "מנגן";
-          return;
-        }
-      }
-    } catch (e) {}
-  }
-  status.innerText = "השרתים לא הצליחו להזרים את הווידאו (ייתכן שהפרוקסי כבוי בשרתים האלו).";
-}
-</script>
-</body>
-</html>
+</script></body></html>
