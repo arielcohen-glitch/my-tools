@@ -28,15 +28,9 @@
     button:hover {
       background: #1558b0;
     }
-    button.secondary {
-      background: #5f6368;
-    }
-    button.secondary:hover {
-      background: #474a4e;
-    }
     .box {
       background: #fff;
-      padding: 12px;
+      padding: 14px;
       border: 1px solid #ddd;
       border-radius: 8px;
       margin-top: 14px;
@@ -58,7 +52,7 @@
     }
     video {
       width: 100%;
-      max-height: 420px;
+      max-height: 440px;
       background: #000;
       border-radius: 6px;
       margin-top: 10px;
@@ -82,13 +76,9 @@
     <button onclick="search()">חפש</button>
 
     <div class="box">
-      <b>נגן מהיר ובטוח (קובץ מהמכשיר או קישור MP4 ישיר):</b><br>
+      <b>נגן וידאו מקומי (מהמחשב):</b><br>
       <input type="file" id="fileInput" accept="video/*" onchange="playLocalFile(event)">
-      <div style="margin-top:8px;">
-        <input type="text" id="directUrl" placeholder="הדבק קישור ישיר ל-MP4..." style="width:65%;">
-        <button type="button" class="secondary" onclick="playDirectUrl()">הפעל קישור</button>
-      </div>
-      <video id="fastPlayer" controls></video>
+      <video id="localPlayer" controls></video>
     </div>
 
     <div id="status"></div>
@@ -109,6 +99,8 @@
       { type: "inv", api: "https://yt.artemislena.eu" }
     ];
     const SPAM_WORDS = ["1xbet", "promo code", "special code", "sign up"];
+
+    let currentObjectUrl = "";
 
     function isSpam(title = "", author = "") {
       const text = `${title} ${author}`.toLowerCase();
@@ -131,19 +123,14 @@
     function playLocalFile(event) {
       const file = event.target.files?.[0];
       if (!file) return;
-      const player = document.getElementById("fastPlayer");
-      player.src = URL.createObjectURL(file);
+      const player = document.getElementById("localPlayer");
+      if (currentObjectUrl) {
+        URL.revokeObjectURL(currentObjectUrl);
+      }
+      currentObjectUrl = URL.createObjectURL(file);
+      player.src = currentObjectUrl;
       player.play().catch(() => {});
       document.getElementById("status").innerText = `מנגן קובץ: ${file.name}`;
-    }
-
-    function playDirectUrl() {
-      const url = document.getElementById("directUrl").value.trim();
-      if (!url) return;
-      const player = document.getElementById("fastPlayer");
-      player.src = url;
-      player.play().catch(() => {});
-      document.getElementById("status").innerText = "מנגן קישור ישיר";
     }
 
     function copyWatchLink(id) {
