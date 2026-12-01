@@ -56,13 +56,15 @@
       margin-top: 16px;
       box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
     }
-    .search-row {
+    .row {
       display: flex;
       gap: 8px;
       align-items: center;
+      flex-wrap: wrap;
     }
-    .search-row input {
+    .row input {
       flex: 1;
+      min-width: 220px;
       margin: 0;
     }
     #pagePlayerBox {
@@ -139,12 +141,21 @@
   <div id="mainBox" style="display:none;">
     <div class="box">
       <h2>חיפוש סרטונים</h2>
-      <div class="search-row">
+      <div class="row">
         <input type="text" id="q" placeholder="הקלד חיפוש..." onkeydown="if(event.key==='Enter')search()">
         <button onclick="search()">חפש</button>
       </div>
       <div id="status"></div>
       <div id="results"></div>
+    </div>
+
+    <div class="box">
+      <h2>הדבקת קישור והפעלה בדף</h2>
+      <div class="row">
+        <input type="text" id="pasteUrlInput" placeholder="הדבק כאן קישור (YouTube או קישור אחר)..." onkeydown="if(event.key==='Enter')playPastedLink()">
+        <button type="button" onclick="playPastedLink()">הפעל בדף</button>
+        <button type="button" class="secondary" onclick="savePastedLink()">שמור קישור</button>
+      </div>
     </div>
 
     <div id="pagePlayerBox" class="box">
@@ -153,10 +164,11 @@
         <button type="button" class="secondary" onclick="closePagePlayer()">סגור נגן</button>
       </div>
       <iframe id="pageEmbedFrame" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+      <video id="pageDirectVideo" controls style="display:none;"></video>
     </div>
 
     <div class="box">
-      <h2>קישורים שמורים</h2>
+      <h2>קישורים שמורים (לחץ על קישור להפעלה)</h2>
       <div id="savedList"></div>
     </div>
 
@@ -195,23 +207,96 @@
       return `https://www.youtube.com/watch?v=${encodeURIComponent(id)}`;
     }
 
-    function playInPage(id, title = "") {
-      if (!id) return;
-      const box = document.getElementById("pagePlayerBox");
-      const frame = document.getElementById("pageEmbedFrame");
-      const titleEl = document.getElementById("pagePlayerTitle");
+    function extractYouTubeId(rawUrl = "") {
+      const trimmed = rawUrl.trim();
+      if (!trimmed) return "";
+      const patterns = [
+        /(?:youtube\.com\/watch\?.*v=|youtu\.be\/|youtube\.com\/embed\/|youtube\.com\/shorts\/)([A-Za-z0-9_-]{6,})/,
+        /^[A-Za-z0-9_-]{11}$/
+      ];
+      for (const re of patterns) {
+        const match = trimmed.match(re);
+        if (match && match[1]) return match[1];
+        if (re === patterns[1] && trimmed.match(re)) return trimmed;
+      }
+      return "";
+    }
 
-      titleEl.innerText = title || "סרטון בתוך הדף";
-      frame.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}`;
+    function showPagePlayerBox(titleText) {
+      const box = document.getElementById("pagePlayerBox");
+      document.getElementById("pagePlayerTitle").innerText = titleText || "נגן בתוך הדף";
       box.style.display = "block";
       box.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      document.getElementById("status").innerText = `מציג בתוך הדף: ${title || id}`;
+    }
+
+    function playInPage(idOrUrl, title = "") {
+      if (!idOrUrl) return;
+      const ytId = extractYouTubeId(idOrUrl);
+      const frame = document.getElementById("pageEmbedFrame");
+      const directVideo = document.getElementById("pageDirectVideo");
+
+      directVideo.pause();
+      directVideo.removeAttribute("src");
+      directVideo.style.display = "none";
+
+      if (ytId) {
+        showPagePlayerBox(title || `סרטון (${ytId})`);
+        frame.style.display = "block";
+        frame.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(ytId)}`;
+        document.getElementById("status").innerText = `טוען בתוך הדף: ${title || getWatchUrl(ytId)}`;
+      } else {
+        const cleanUrl = idOrUrl.trim();
+        showPagePlayerBox(title || cleanUrl);
+        frame.removeAttribute("src");
+        frame.style.display = "none";
+        directVideo.style.display = "block";
+        directVideo.src = cleanUrl;
+        directVideo.play().catch(() => {});
+        document.getElementById("status").innerText = `מנסה להפעיל קישור בתוך הדף: ${cleanUrl}`;
+      }
+    }
+
+    function playPastedLink() {
+      const input = document.getElementById("pasteUrlInput");
+      const raw = input.value.trim();
+      if (!raw) {
+        document.getElementById("status").innerText = "הדבק קישור קודם";
+        return;
+      }
+      playInPage(raw, "קישור מודבק");
+    }
+
+    function savePastedLink() {
+      const input = document.getElementById("pasteUrlInput");
+      const raw = input.value.trim();
+      if (!raw) {
+        document.getElementById("status").innerText = "הדבק קישור קודם";
+        return;
+      }
+      const ytId = extractYouTubeId(raw);
+      const id = ytId || `custom_${Date.now()}`;
+      const url = ytId ? getWatchUrl(ytId) : raw;
+      const title = ytId ? `סרטון יוטיוב (${ytId})` : raw;
+
+      const list = getSaved();
+      if (list.some(item => item.url === url)) {
+        document.getElementById("status").innerText = "הקישור כבר שמור ברשימה";
+        return;
+      }
+      list.unshift({ id, title, author: "", url });
+      setSaved(list);
+      document.getElementById("status").innerText = `הקישור נשמר: ${url}`;
     }
 
     function closePagePlayer() {
       const box = document.getElementById("pagePlayerBox");
       const frame = document.getElementById("pageEmbedFrame");
+      const directVideo = document.getElementById("pageDirectVideo");
       frame.src = "";
+      frame.style.display = "block";
+      directVideo.pause();
+      directVideo.removeAttribute("src");
+      directVideo.style.display = "none";
       box.style.display = "none";
     }
 
@@ -294,7 +379,7 @@
       container.innerHTML = "";
 
       if (!list.length) {
-        container.innerHTML = `<div class="empty-note">אין עדיין קישורים שמורים. לחץ על "שמור" בכל תוצאת חיפוש.</div>`;
+        container.innerHTML = `<div class="empty-note">אין עדיין קישורים שמורים. הדבק קישור למעלה או לחץ על "שמור" בתוצאות.</div>`;
         return;
       }
 
@@ -305,7 +390,7 @@
         const info = document.createElement("div");
         info.className = "saved-info";
         info.innerHTML = `<b>${item.title}</b><small>${item.url}</small>`;
-        info.onclick = () => playInPage(item.id, item.title);
+        info.onclick = () => playInPage(item.url || item.id, item.title);
 
         const actions = document.createElement("div");
         actions.className = "item-actions";
@@ -315,7 +400,7 @@
         playBtn.innerText = "הפעל בדף";
         playBtn.onclick = (e) => {
           e.stopPropagation();
-          playInPage(item.id, item.title);
+          playInPage(item.url || item.id, item.title);
         };
 
         const copyBtn = document.createElement("button");
@@ -447,8 +532,4 @@
         }
       }
 
-      status.innerText = "נכשל בכל השרתים:\n" + errors.join("\n");
-    }
-  </script>
-</body>
-</html>
+      status.innerText = "נכשל בכל השרתים:\n" + errors.join
