@@ -4,85 +4,142 @@
   <meta charset="utf-8">
   <title>כלי עבודה</title>
   <style>
+    * {
+      box-sizing: border-box;
+    }
     body {
       font-family: sans-serif;
-      max-width: 720px;
-      margin: 40px auto;
-      padding: 0 15px;
-      background: #f9f9f9;
-      color: #222;
+      max-width: 760px;
+      margin: 36px auto;
+      padding: 0 16px;
+      background: #f4f6f9;
+      color: #1f2937;
+    }
+    h2 {
+      margin: 0 0 12px;
+      font-size: 20px;
     }
     input, button {
-      padding: 10px;
-      font-size: 16px;
+      padding: 10px 12px;
+      font-size: 15px;
       margin: 4px 0;
-      border-radius: 6px;
-      border: 1px solid #ccc;
+      border-radius: 7px;
+      border: 1px solid #cbd5e1;
     }
     button {
       background: #1a73e8;
       color: #fff;
       border: none;
       cursor: pointer;
+      font-weight: 600;
     }
     button:hover {
       background: #1558b0;
     }
+    button.secondary {
+      background: #475569;
+    }
+    button.secondary:hover {
+      background: #334155;
+    }
+    button.danger {
+      background: #dc2626;
+    }
+    button.danger:hover {
+      background: #b91c1c;
+    }
     .box {
       background: #fff;
-      padding: 14px;
-      border: 1px solid #ddd;
-      border-radius: 8px;
-      margin-top: 14px;
+      padding: 16px;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      margin-top: 16px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
     }
-    .item {
-      background: #fff;
+    .search-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .search-row input {
+      flex: 1;
+      margin: 0;
+    }
+    .item, .saved-item {
+      background: #f8fafc;
       margin: 10px 0;
       padding: 12px;
-      border: 1px solid #ddd;
-      border-radius: 6px;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 10px;
     }
-    .item-info {
+    .item-info, .saved-info {
       flex: 1;
-      cursor: pointer;
+      min-width: 0;
+    }
+    .item-info small, .saved-info small {
+      color: #64748b;
+      display: block;
+      margin-top: 4px;
+      word-break: break-all;
+    }
+    .item-actions {
+      display: flex;
+      gap: 8px;
+      flex-shrink: 0;
     }
     video {
       width: 100%;
       max-height: 440px;
       background: #000;
-      border-radius: 6px;
-      margin-top: 10px;
+      border-radius: 8px;
+      margin-top: 12px;
     }
     #status {
-      color: #333;
-      margin: 10px 0;
-      font-weight: bold;
+      color: #1e293b;
+      margin: 12px 0;
+      font-weight: 600;
       white-space: pre-line;
+    }
+    .empty-note {
+      color: #64748b;
+      font-size: 14px;
+      margin: 8px 0 0;
     }
   </style>
 </head>
 <body>
-  <div id="loginBox">
+  <div id="loginBox" class="box">
+    <h2>כניסה למערכת</h2>
     <input type="password" id="pw" placeholder="קוד גישה" onkeydown="if(event.key==='Enter')login()">
     <button onclick="login()">כניסה</button>
   </div>
 
   <div id="mainBox" style="display:none;">
-    <input type="text" id="q" placeholder="חפש סרטון..." style="width:65%;" onkeydown="if(event.key==='Enter')search()">
-    <button onclick="search()">חפש</button>
-
     <div class="box">
-      <b>נגן וידאו מקומי (מהמחשב):</b><br>
-      <input type="file" id="fileInput" accept="video/*" onchange="playLocalFile(event)">
-      <video id="localPlayer" controls></video>
+      <h2>חיפוש סרטונים</h2>
+      <div class="search-row">
+        <input type="text" id="q" placeholder="הקלד חיפוש..." onkeydown="if(event.key==='Enter')search()">
+        <button onclick="search()">חפש</button>
+      </div>
+      <div id="status"></div>
+      <div id="results"></div>
     </div>
 
-    <div id="status"></div>
-    <div id="results"></div>
+    <div class="box">
+      <h2>קישורים שמורים</h2>
+      <div id="savedList"></div>
+    </div>
+
+    <div class="box">
+      <h2>נגן וידאו מקומי (מהמחשב)</h2>
+      <input type="file" id="fileInput" accept="video/*" onchange="playLocalFile(event)">
+      <div id="fileName" class="empty-note">לא נבחר קובץ וידאו</div>
+      <video id="localPlayer" controls></video>
+    </div>
   </div>
 
   <script>
@@ -99,6 +156,7 @@
       { type: "inv", api: "https://yt.artemislena.eu" }
     ];
     const SPAM_WORDS = ["1xbet", "promo code", "special code", "sign up"];
+    const STORAGE_KEY = "my_tools_saved_videos_v1";
 
     let currentObjectUrl = "";
 
@@ -111,6 +169,7 @@
       if (document.getElementById("pw").value === PASS) {
         document.getElementById("loginBox").style.display = "none";
         document.getElementById("mainBox").style.display = "block";
+        renderSaved();
       } else {
         alert("קוד שגוי");
       }
@@ -130,39 +189,128 @@
       currentObjectUrl = URL.createObjectURL(file);
       player.src = currentObjectUrl;
       player.play().catch(() => {});
-      document.getElementById("status").innerText = `מנגן קובץ: ${file.name}`;
+      document.getElementById("fileName").innerText = `קובץ פעיל: ${file.name}`;
+      document.getElementById("status").innerText = `מנגן קובץ מקומי: ${file.name}`;
     }
 
-    function copyWatchLink(id) {
-      const watchUrl = `https://www.youtube.com/watch?v=${id}`;
-      navigator.clipboard?.writeText(watchUrl).then(() => {
-        document.getElementById("status").innerText = `הקישור הועתק: ${watchUrl}`;
+    function copyText(text, message) {
+      navigator.clipboard?.writeText(text).then(() => {
+        document.getElementById("status").innerText = message || `הועתק: ${text}`;
       }).catch(() => {
-        document.getElementById("status").innerText = watchUrl;
+        document.getElementById("status").innerText = text;
+      });
+    }
+
+    function getSaved() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        const parsed = JSON.parse(raw || "[]");
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function setSaved(list) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+      renderSaved();
+    }
+
+    function saveVideo(id, title, author) {
+      const url = `https://www.youtube.com/watch?v=${id}`;
+      const list = getSaved();
+      if (list.some(item => item.id === id)) {
+        document.getElementById("status").innerText = "הסרטון כבר קיים ברשימה השמורה";
+        return;
+      }
+      list.unshift({
+        id,
+        title: title || "ללא כותרת",
+        author: author || "",
+        url
+      });
+      setSaved(list);
+      document.getElementById("status").innerText = `נשמר לרשימה: ${title || url}`;
+    }
+
+    function removeSaved(id) {
+      const filtered = getSaved().filter(item => item.id !== id);
+      setSaved(filtered);
+    }
+
+    function renderSaved() {
+      const container = document.getElementById("savedList");
+      const list = getSaved();
+      container.innerHTML = "";
+
+      if (!list.length) {
+        container.innerHTML = `<div class="empty-note">אין עדיין קישורים שמורים. לחץ על "שמור" בכל תוצאת חיפוש.</div>`;
+        return;
+      }
+
+      list.forEach(item => {
+        const row = document.createElement("div");
+        row.className = "saved-item";
+
+        const info = document.createElement("div");
+        info.className = "saved-info";
+        info.innerHTML = `<b>${item.title}</b><small>${item.url}</small>`;
+
+        const actions = document.createElement("div");
+        actions.className = "item-actions";
+
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "secondary";
+        copyBtn.innerText = "העתק";
+        copyBtn.onclick = () => copyText(item.url, `הקישור הועתק: ${item.url}`);
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "danger";
+        delBtn.innerText = "מחק";
+        delBtn.onclick = () => removeSaved(item.id);
+
+        actions.appendChild(copyBtn);
+        actions.appendChild(delBtn);
+
+        row.appendChild(info);
+        row.appendChild(actions);
+        container.appendChild(row);
       });
     }
 
     function addResultItem(id, title, author) {
       if (!id || isSpam(title, author)) return;
       const results = document.getElementById("results");
+      const url = `https://www.youtube.com/watch?v=${id}`;
+
       const div = document.createElement("div");
       div.className = "item";
 
       const info = document.createElement("div");
       info.className = "item-info";
-      info.innerHTML = `<b>${title || "ללא כותרת"}</b><br><small>${author || ""}</small>`;
-      info.onclick = () => copyWatchLink(id);
+      info.innerHTML = `<b>${title || "ללא כותרת"}</b><small>${author || ""} · ${url}</small>`;
 
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.innerText = "העתק קישור";
-      btn.onclick = (e) => {
-        e.stopPropagation();
-        copyWatchLink(id);
-      };
+      const actions = document.createElement("div");
+      actions.className = "item-actions";
+
+      const saveBtn = document.createElement("button");
+      saveBtn.type = "button";
+      saveBtn.className = "secondary";
+      saveBtn.innerText = "שמור";
+      saveBtn.onclick = () => saveVideo(id, title, author);
+
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.innerText = "העתק קישור";
+      copyBtn.onclick = () => copyText(url, `הקישור הועתק: ${url}`);
+
+      actions.appendChild(saveBtn);
+      actions.appendChild(copyBtn);
 
       div.appendChild(info);
-      div.appendChild(btn);
+      div.appendChild(actions);
       results.appendChild(div);
     }
 
