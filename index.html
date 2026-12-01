@@ -123,13 +123,15 @@ function startStream(streamUrl, isHls, title) {
 
 async function play(id, title) {
   const status = document.getElementById("status");
-  status.innerText = "טוען זרם וידאו...";
+  let lastErr = "";
 
   for (const srv of SERVERS) {
+    status.innerText = `מנסה לטעון דרך ${new URL(srv.api).hostname}...`;
     try {
       if (srv.type === "piped") {
         const res = await fetch(proxied(`${srv.api}/streams/${id}`));
         const data = await res.json();
+        if (data.error) { lastErr = data.message || data.error; continue; }
         if (data.hls) {
           startStream(data.hls, true, data.title || title);
           return;
@@ -143,6 +145,7 @@ async function play(id, title) {
       } else {
         const res = await fetch(proxied(`${srv.api}/api/v1/videos/${id}`));
         const data = await res.json();
+        if (data.error) { lastErr = data.error; continue; }
         if (data.hlsUrl) {
           startStream(data.hlsUrl, true, data.title || title);
           return;
@@ -153,8 +156,8 @@ async function play(id, title) {
           return;
         }
       }
-    } catch (e) {}
+    } catch (e) { lastErr = e.message; }
   }
-  status.innerText = "לא ניתן לטעון את זרם הווידאו — כל השרתים חסמו משיכה.";
+  status.innerText = `נכשל בכל השרתים (${lastErr || "אין זרם זמין"})`;
 }
 </script></body></html>
