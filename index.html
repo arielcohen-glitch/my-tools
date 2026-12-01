@@ -11,21 +11,33 @@
   <button onclick="search()">חפש</button>
   <div id="status"></div>
   <video id="player" controls style="display:none;"></video>
-  <div id="results"></div></div><script>const PASS = "1234";const WORKER = "https://throbbing-sky-62bd.arielcohen.workers.dev";const SERVERS = [
+  <div id="results"></div></div><script>const PASS = "1234";
+const WORKER = "https://throbbing-sky-62bd.arielcohen.workers.dev";
+const SERVERS = [
+  { type: "piped", api: "https://pipedapi.kavin.rocks" },
+  { type: "piped", api: "https://api.piped.private.coffee" },
+  { type: "piped", api: "https://pipedapi.adminforge.de" },
+  { type: "piped", api: "https://pipedapi.drgns.space" },
+  { type: "piped", api: "https://pipedapi.darkness.services" },
   { type: "inv", api: "https://inv.nadeko.net" },
   { type: "inv", api: "https://invidious.nerdvpn.de" },
-  { type: "piped", api: "https://api.piped.private.coffee" },
-  { type: "piped", api: "https://pipedapi.darkness.services" }
-];function login() {
+  { type: "inv", api: "https://yt.artemislena.eu" }
+];
+
+function login() {
   if (document.getElementById("pw").value === PASS) {
     document.getElementById("loginBox").style.display = "none";
     document.getElementById("mainBox").style.display = "block";
   } else {
     alert("קוד שגוי");
   }
-}function proxied(targetUrl) {
+}
+
+function proxied(targetUrl) {
   return `${WORKER}?url=${encodeURIComponent(targetUrl)}`;
-}async function search() {
+}
+
+async function search() {
   const q = document.getElementById("q").value.trim();
   if (!q) return;
   const status = document.getElementById("status");
@@ -52,6 +64,7 @@
         }
         status.innerText = "";
         data.forEach(v => {
+          if (!v.videoId) return;
           const div = document.createElement("div");
           div.className = "item";
           div.innerHTML = `<b>${v.title}</b><br><small>${v.author || ""}</small>`;
@@ -66,8 +79,8 @@
         }
         status.innerText = "";
         data.items.forEach(v => {
-          if (!v.url) return;
-          const id = v.url.split("v=")[1];
+          if (!v.url || !v.url.includes("v=")) return;
+          const id = v.url.split("v=")[1].split("&")[0];
           const div = document.createElement("div");
           div.className = "item";
           div.innerHTML = `<b>${v.title}</b><br><small>${v.uploaderName || ""}</small>`;
@@ -81,7 +94,9 @@
     }
   }
   status.innerText = "נכשל בכל השרתים:\n" + errors.join("\n");
-}async function play(id) {
+}
+
+async function play(id) {
   const status = document.getElementById("status");
   const player = document.getElementById("player");
   status.innerText = "טוען זרם וידאו דרך שרת הביניים...";
@@ -96,11 +111,12 @@
           continue;
         }
         const data = await res.json();
-        const stream = (data.formatStreams || []).find(s => s.container === "mp4") || (data.formatStreams || [])[0];
+        const streams = data.formatStreams || [];
+        const stream = streams.find(s => s.container === "mp4") || streams[0];
         if (stream && stream.url) {
           player.src = proxied(stream.url);
           player.style.display = "block";
-          player.play();
+          player.play().catch(() => {});
           status.innerText = data.title || "";
           return;
         }
@@ -112,12 +128,13 @@
           continue;
         }
         const data = await res.json();
-        const stream = (data.videoStreams || []).find(s => !s.videoOnly && s.format === "MPEG_4")
-                    || (data.videoStreams || []).find(s => !s.videoOnly);
+        const streams = data.videoStreams || [];
+        const stream = streams.find(s => !s.videoOnly && (s.format === "MPEG_4" || (s.mimeType && s.mimeType.includes("mp4"))))
+                    || streams.find(s => !s.videoOnly);
         if (stream && stream.url) {
           player.src = proxied(stream.url);
           player.style.display = "block";
-          player.play();
+          player.play().catch(() => {});
           status.innerText = data.title || "";
           return;
         }
