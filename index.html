@@ -1,68 +1,69 @@
-<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset="utf-8"><title>כלי עבודה</title>
-<script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
-<style>
+<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset="utf-8"><title>כלי עבודה</title><style>
   body { font-family: sans-serif; max-width: 720px; margin: 40px auto; padding: 0 15px; background: #f9f9f9; }
   input, button { padding: 10px; font-size: 16px; margin: 4px 0; }
   .item { background: #fff; margin: 12px 0; padding: 12px; border: 1px solid #ddd; border-radius: 6px; cursor: pointer; }
   .item:hover { background: #eef6ff; }
   video { width: 100%; margin-top: 15px; background: #000; border-radius: 6px; }
-  #status { color: #333; margin: 10px 0; font-weight: bold; }
-</style></head><body>
-
-<div id="loginBox">
+  #status { color: #333; margin: 10px 0; font-weight: bold; white-space: pre-line; }</style></head><body><div id="loginBox">
   <input type="password" id="pw" placeholder="קוד גישה" onkeydown="if(event.key==='Enter')login()">
-  <button onclick="login()">כניסה</button>
-</div>
-
-<div id="mainBox" style="display:none;">
+  <button onclick="login()">כניסה</button></div><div id="mainBox" style="display:none;">
   <input type="text" id="q" placeholder="הקלד חיפוש..." style="width:65%;" onkeydown="if(event.key==='Enter')search()">
   <button onclick="search()">חפש</button>
   <div id="status"></div>
   <video id="player" controls style="display:none;"></video>
-  <div id="results"></div>
-</div>
-
-<script>
-const PASS = "1234";
-const WORKER = "https://throbbing-sky-62bd.arielcohen.workers.dev";
-let hlsInstance = null;
-
-const SERVERS = [
-  { type: "piped", api: "https://api.piped.private.coffee" },
-  { type: "piped", api: "https://pipedapi.darkness.services" },
-  { type: "piped", api: "https://pipedapi.kavin.rocks" },
+  <div id="results"></div></div><script>const PASS = "1234";const WORKER = "https://throbbing-sky-62bd.arielcohen.workers.dev";const SERVERS = [
   { type: "inv", api: "https://inv.nadeko.net" },
   { type: "inv", api: "https://invidious.nerdvpn.de" },
-  { type: "inv", api: "https://yewtu.be" }
-];
-
-function login() {
+  { type: "piped", api: "https://api.piped.private.coffee" },
+  { type: "piped", api: "https://pipedapi.darkness.services" }
+];function login() {
   if (document.getElementById("pw").value === PASS) {
     document.getElementById("loginBox").style.display = "none";
     document.getElementById("mainBox").style.display = "block";
   } else {
     alert("קוד שגוי");
   }
-}
-
-function proxied(targetUrl) {
+}function proxied(targetUrl) {
   return `${WORKER}?url=${encodeURIComponent(targetUrl)}`;
-}
-
-async function search() {
+}async function search() {
   const q = document.getElementById("q").value.trim();
   if (!q) return;
   const status = document.getElementById("status");
   const results = document.getElementById("results");
   results.innerHTML = "";
+  const errors = [];
 
   for (const srv of SERVERS) {
-    status.innerText = "מחפש דרך שרת הביניים...";
+    status.innerText = `מחפש דרך ${srv.api}...`;
     try {
-      if (srv.type === "piped") {
-        const res = await fetch(proxied(`${srv.api}/search?q=${encodeURIComponent(q)}&filter=videos`));
-        const data = await res.json();
-        if (!data.items || !data.items.length) continue;
+      const endpoint = srv.type === "inv"
+        ? `${srv.api}/api/v1/search?q=${encodeURIComponent(q)}&type=video`
+        : `${srv.api}/search?q=${encodeURIComponent(q)}&filter=videos`;
+      const res = await fetch(proxied(endpoint));
+      if (!res.ok) {
+        errors.push(`${srv.api}: HTTP ${res.status}`);
+        continue;
+      }
+      const data = await res.json();
+      if (srv.type === "inv") {
+        if (!Array.isArray(data) || !data.length) {
+          errors.push(`${srv.api}: אין תוצאות או מבנה שונה`);
+          continue;
+        }
+        status.innerText = "";
+        data.forEach(v => {
+          const div = document.createElement("div");
+          div.className = "item";
+          div.innerHTML = `<b>${v.title}</b><br><small>${v.author || ""}</small>`;
+          div.onclick = () => play(v.videoId);
+          results.appendChild(div);
+        });
+        return;
+      } else {
+        if (!data.items || !data.items.length) {
+          errors.push(`${srv.api}: אין תוצאות או מבנה שונה`);
+          continue;
+        }
         status.innerText = "";
         data.items.forEach(v => {
           if (!v.url) return;
@@ -70,94 +71,61 @@ async function search() {
           const div = document.createElement("div");
           div.className = "item";
           div.innerHTML = `<b>${v.title}</b><br><small>${v.uploaderName || ""}</small>`;
-          div.onclick = () => play(id, v.title);
-          results.appendChild(div);
-        });
-        return;
-      } else {
-        const res = await fetch(proxied(`${srv.api}/api/v1/search?q=${encodeURIComponent(q)}&type=video`));
-        const data = await res.json();
-        if (!Array.isArray(data) || !data.length) continue;
-        status.innerText = "";
-        data.forEach(v => {
-          const div = document.createElement("div");
-          div.className = "item";
-          div.innerHTML = `<b>${v.title}</b><br><small>${v.author || ""}</small>`;
-          div.onclick = () => play(v.videoId, v.title);
+          div.onclick = () => play(id);
           results.appendChild(div);
         });
         return;
       }
-    } catch (e) {}
+    } catch (e) {
+      errors.push(`${srv.api}: ${e.message || e}`);
+    }
   }
-  status.innerText = "שגיאה בחיבור לשרת הביניים.";
-}
-
-function startStream(streamUrl, isHls, title) {
+  status.innerText = "נכשל בכל השרתים:\n" + errors.join("\n");
+}async function play(id) {
+  const status = document.getElementById("status");
   const player = document.getElementById("player");
-  const status = document.getElementById("status");
-  if (hlsInstance) {
-    hlsInstance.destroy();
-    hlsInstance = null;
-  }
-  player.style.display = "block";
-  window.scrollTo({ top: 0, behavior: "smooth" });
-
-  if (isHls && typeof Hls !== "undefined" && Hls.isSupported()) {
-    hlsInstance = new Hls({
-      xhrSetup: function(xhr, url) {
-        if (!url.startsWith(WORKER)) {
-          xhr.open("GET", proxied(url), true);
-        }
-      }
-    });
-    hlsInstance.loadSource(proxied(streamUrl));
-    hlsInstance.attachMedia(player);
-    hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => player.play());
-  } else {
-    player.src = proxied(streamUrl);
-    player.play();
-  }
-  status.innerText = title || "";
-}
-
-async function play(id, title) {
-  const status = document.getElementById("status");
-  let lastErr = "";
+  status.innerText = "טוען זרם וידאו דרך שרת הביניים...";
+  const errors = [];
 
   for (const srv of SERVERS) {
-    status.innerText = `מנסה לטעון דרך ${new URL(srv.api).hostname}...`;
     try {
-      if (srv.type === "piped") {
-        const res = await fetch(proxied(`${srv.api}/streams/${id}`));
+      if (srv.type === "inv") {
+        const res = await fetch(proxied(`${srv.api}/api/v1/videos/${id}`));
+        if (!res.ok) {
+          errors.push(`${srv.api}: HTTP ${res.status}`);
+          continue;
+        }
         const data = await res.json();
-        if (data.error) { lastErr = data.message || data.error; continue; }
-        if (data.hls) {
-          startStream(data.hls, true, data.title || title);
+        const stream = (data.formatStreams || []).find(s => s.container === "mp4") || (data.formatStreams || [])[0];
+        if (stream && stream.url) {
+          player.src = proxied(stream.url);
+          player.style.display = "block";
+          player.play();
+          status.innerText = data.title || "";
           return;
         }
+        errors.push(`${srv.api}: לא נמצא זרם וידאו`);
+      } else {
+        const res = await fetch(proxied(`${srv.api}/streams/${id}`));
+        if (!res.ok) {
+          errors.push(`${srv.api}: HTTP ${res.status}`);
+          continue;
+        }
+        const data = await res.json();
         const stream = (data.videoStreams || []).find(s => !s.videoOnly && s.format === "MPEG_4")
                     || (data.videoStreams || []).find(s => !s.videoOnly);
         if (stream && stream.url) {
-          startStream(stream.url, false, data.title || title);
+          player.src = proxied(stream.url);
+          player.style.display = "block";
+          player.play();
+          status.innerText = data.title || "";
           return;
         }
-      } else {
-        const res = await fetch(proxied(`${srv.api}/api/v1/videos/${id}`));
-        const data = await res.json();
-        if (data.error) { lastErr = data.error; continue; }
-        if (data.hlsUrl) {
-          startStream(data.hlsUrl, true, data.title || title);
-          return;
-        }
-        const stream = (data.formatStreams || []).find(s => s.container === "mp4") || (data.formatStreams || [])[0];
-        if (stream && stream.url) {
-          startStream(stream.url, false, data.title || title);
-          return;
-        }
+        errors.push(`${srv.api}: לא נמצא זרם וידאו`);
       }
-    } catch (e) { lastErr = e.message; }
+    } catch (e) {
+      errors.push(`${srv.api}: ${e.message || e}`);
+    }
   }
-  status.innerText = `נכשל בכל השרתים (${lastErr || "אין זרם זמין"})`;
-}
-</script></body></html>
+  status.innerText = "לא ניתן לטעון את זרם הווידאו בכל השרתים:\n" + errors.join("\n");
+}</script></body></html>
